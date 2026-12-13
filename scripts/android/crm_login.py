@@ -34,13 +34,17 @@ def parse_bounds(bounds_str):
 
 def find_clickable_by_text(root, labels):
     wanted = [l.lower() for l in labels]
-    for node in root.iter("node"):
-        txt = (node.attrib.get("text") or "").strip().lower()
-        desc = (node.attrib.get("content-desc") or "").strip().lower()
-        if any(w in txt or w in desc for w in wanted):
-            b = parse_bounds(node.attrib.get("bounds"))
-            if b:
-                return b[4], b[5]
+    # Prefer clickable nodes (React Native TouchableOpacity sets clickable=true + content-desc)
+    for only_clickable in (True, False):
+        for node in root.iter("node"):
+            if only_clickable and node.attrib.get("clickable") != "true":
+                continue
+            txt = (node.attrib.get("text") or "").strip().lower()
+            desc = (node.attrib.get("content-desc") or "").strip().lower()
+            if any(w in txt or w in desc for w in wanted):
+                b = parse_bounds(node.attrib.get("bounds"))
+                if b:
+                    return b[4], b[5]
     return None
 
 
@@ -60,12 +64,12 @@ def escape_adb_text(value):
 
 def clear_and_type(x, y, value):
     adb("shell", "input", "tap", str(x), str(y))
-    time.sleep(0.5)
+    time.sleep(0.4)
     adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
-    for _ in range(40):
+    for _ in range(5):
         adb("shell", "input", "keyevent", "KEYCODE_DEL")
     adb("shell", "input", "text", escape_adb_text(value))
-    time.sleep(0.5)
+    time.sleep(0.4)
 
 
 def main():
@@ -120,7 +124,7 @@ def main():
         time.sleep(0.6)
 
     root = dump_ui()
-    btn = find_clickable_by_text(root, ["Sign In", "Login", "Log In", "Continue"])
+    btn = find_clickable_by_text(root, ["Sign In as Admin", "Sign In as Staff", "Sign In as Client", "Sign In", "Login", "Log In", "Continue"])
     if not btn:
         sys.exit("crm_login: could not find Sign In button")
     adb("shell", "input", "tap", str(btn[0]), str(btn[1]))
