@@ -163,11 +163,14 @@ case "${MAP:-none}" in
     python3 scripts/map_stats.py "results/$PERSONA" --agent-output results/agent-output.json --haiku-output results/agent-output-haiku.json || true ;;
   *)
     source scripts/llm_env.sh || exit 1
+    DEFAULT_MAX_TURNS=400
+    [ "${FREE_ONLY:-0}" = "1" ] && DEFAULT_MAX_TURNS=35
+    TURNS_LIMIT="${MAX_TURNS:-$DEFAULT_MAX_TURNS}"
     ECR_ACTION_LOG="$PWD/results/$PERSONA/actions.tsv"
     export ECR_ACTION_LOG
     : > "$ECR_ACTION_LOG"
     PATH="$PWD/scripts/android/shim:$PATH" claude -p "Read $BRIEF and personas.json, then do the mission until the final report. PERSONA=$PERSONA PLATFORM=android APP_ID=$APP_ID. $SETTINGS Report anything that does not fit this screen (cut text, off-screen buttons, broken layout)." \
-      --model "${MODEL:-sonnet}" --max-turns 400 --output-format json --tools "$AGENT_TOOLS" --allowedTools "$ALLOWED" \
+      --model "${MODEL:-sonnet}" --max-turns "$TURNS_LIMIT" --output-format json --tools "$AGENT_TOOLS" --allowedTools "$ALLOWED" \
       > results/agent-output.json 2> results/agent-errors.txt
     CODE=$?
     python3 scripts/agent_status.py results/agent-output.json results/agent-errors.txt "$PERSONA" || true
