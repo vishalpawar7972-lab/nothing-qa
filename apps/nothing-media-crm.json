@@ -1,6 +1,6 @@
 {
-  "name": "Nothing Media CRM",
-  "app_id": "com.nothingmedia.crm",
+  "name": "Nothing Media CRM QA",
+  "app_id": "com.nothingmedia.crm.qa",
   "framework": "expo",
   "backend": "Firebase Authentication + Firestore (staging/test environment only)",
   "roles": ["admin", "staff"],

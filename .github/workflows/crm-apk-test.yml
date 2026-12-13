@@ -23,7 +23,13 @@ on:
         default: malik
       app_id:
         description: Android package ID
-        default: com.nothingmedia.crm
+        default: com.nothingmedia.crm.qa
+      build_run_id:
+        description: Private GitHub Actions build run ID containing nothing-media-crm-qa-apk
+        default: "49117964844"
+      apk_sha256:
+        description: Expected SHA-256 of the QA APK
+        default: "c83368c74ad048ceae4dd9ee8b7e61c27ada95bc7e8ff4c72fc53d459f554c3a"
       model:
         description: Free AI model (OpenRouter :free or openrouter/free)
         default: openrouter/free
@@ -115,20 +121,38 @@ jobs:
             [ -n "$s" ] && echo "::add-mask::$s"
           done
 
-      - name: Fetch prebuilt CRM APK (private secret URL or private repo)
+      - name: Fetch prebuilt CRM QA APK and verify checksum & package ID
         env:
           CRM_APK_URL: ${{ secrets.CRM_APK_URL }}
+          BUILD_RUN_ID: ${{ inputs.build_run_id }}
+          EXPECTED_SHA: ${{ inputs.apk_sha256 }}
+          EXPECTED_PKG: ${{ inputs.app_id }}
+          GH_TOKEN: ${{ github.token }}
           IS_PRIVATE: ${{ github.event.repository.private }}
         run: |
           if [ -n "$CRM_APK_URL" ]; then
             curl -fsSL "$CRM_APK_URL" -o app.apk
+          elif [ "$IS_PRIVATE" = "true" ] && [ -n "$BUILD_RUN_ID" ]; then
+            gh run download "$BUILD_RUN_ID" -R "$GITHUB_REPOSITORY" -n nothing-media-crm-qa-apk -D tmp_apk
+            mv tmp_apk/nothing-media-crm-qa.apk app.apk
+            rm -rf tmp_apk
           elif [ "$IS_PRIVATE" = "true" ] && [ -f "apks/nothing-media-crm.apk" ]; then
             cp "apks/nothing-media-crm.apk" app.apk
           else
-            echo "::error::No CRM APK provided. Set CRM_APK_URL secret or place apks/nothing-media-crm.apk in a private repo."
+            echo "::error::No CRM QA APK provided."
             exit 1
           fi
           test -s app.apk || { echo "::error::app.apk is empty"; exit 1; }
+          ACTUAL_SHA=$(sha256sum app.apk | cut -d' ' -f1)
+          echo "APK SHA-256: $ACTUAL_SHA"
+          if [ -n "$EXPECTED_SHA" ] && [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+            echo "::error::APK SHA-256 mismatch! Expected $EXPECTED_SHA, got $ACTUAL_SHA"
+            exit 1
+          fi
+          AAPT2=$(ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1)
+          PKG=$("$AAPT2" dump packagename app.apk | tr -d '\r')
+          echo "APK Package ID: $PKG"
+          [ "$PKG" = "$EXPECTED_PKG" ] || { echo "::error::Package ID mismatch: expected $EXPECTED_PKG, got $PKG"; exit 1; }
 
       - run: pip install -q pillow && npm install -g --silent @anthropic-ai/claude-code
 
