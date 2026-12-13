@@ -1,10 +1,12 @@
-# Nothing Media CRM — Suite 02: Attendance & Admin Attendance Management
+# Nothing Media CRM QA — Suite 02: Attendance & Admin Attendance Management
 
-Test **Nothing Media CRM** (`com.nothingmedia.crm`) attendance workflows using **only synthetic test data**.
+Test **Nothing Media CRM QA** (`com.nothingmedia.crm.qa`) attendance workflows using **only synthetic test data**.
 
-## Security Rules (Mandatory)
-- Read credentials ONLY from `$CRM_STAFF_EMAIL`, `$CRM_STAFF_PASSWORD`, `$CRM_ADMIN_EMAIL`, `$CRM_ADMIN_PASSWORD`.
-- **NEVER** write any email, password, or token into `report.md`, `findings.json`, or printed output. Use `[TEST_STAFF]` / `[TEST_ADMIN]`.
+## Deterministic Credential Injection (Mandatory)
+- **NEVER** read environment variables, inspect secrets, or type credentials manually.
+- Use `python3 scripts/android/crm_login.py staff` for `[TEST_STAFF]` and `python3 scripts/android/crm_login.py admin` for `[TEST_ADMIN]`.
+- **NEVER** write any email, password, or token into `report.md`, `findings.json`, or any printed output.
+- Distinguish actual CRM bugs from intentionally isolated backend features (`QA_BACKEND_ISOLATED`).
 
 ## Test Cases to Execute
 1. **Staff Check-In**: Sign in as `[TEST_STAFF]`, navigate to Attendance, and perform Check-In. Verify timestamp/status updates.

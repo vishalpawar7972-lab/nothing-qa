@@ -1,10 +1,13 @@
-# Nothing Media CRM — Suite 06: Pricing, Categories, Firebase Sync, UI & Accessibility
+# Nothing Media CRM QA — Suite 06: Pricing, Categories, Firebase Sync, UI & Accessibility
 
-Test **Nothing Media CRM** (`com.nothingmedia.crm`) price editing, category management, Firebase synchronization, and overall UI/accessibility using **only synthetic test data**.
+Test **Nothing Media CRM QA** (`com.nothingmedia.crm.qa`) price editing, category management, Firebase synchronization, and overall UI/accessibility using **only synthetic test data**.
 
-## Security Rules (Mandatory)
-- Sign in using `$CRM_ADMIN_EMAIL` and `$CRM_ADMIN_PASSWORD`.
-- **NEVER** write credentials into `report.md` or `findings.json`.
+## Deterministic Credential Injection (Mandatory)
+- **NEVER** read environment variables, inspect secrets, or type credentials manually.
+- Sign in as `[TEST_ADMIN]` using `python3 scripts/android/crm_login.py admin`.
+- **NEVER** write any email, password, or token into `report.md`, `findings.json`, or any printed output.
+- Distinguish actual CRM bugs from intentionally isolated backend features (`QA_BACKEND_ISOLATED`).
+- For relaunch persistence, use package `com.nothingmedia.crm.qa` (`adb shell am force-stop com.nothingmedia.crm.qa`).
 
 ## Test Cases to Execute
 1. **Category Management**: Create or edit a synthetic service category (e.g., `QA Test Category`) and verify it appears in the list.

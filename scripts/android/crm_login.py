@@ -1,4 +1,11 @@
-"""Deterministic credential injection for Nothing Media CRM QA (never logs credentials)."""
+"""Deterministic credential injection for Nothing Media CRM QA.
+
+- Re-dumps UI XML after every field tap/focus change so keyboard layout shifts
+  never cause stale coordinates.
+- Refuses to type a password unless the target EditText has password="true".
+- Bypasses the adb action-log shim when ECR_REAL_ADB is set and never prints
+  credentials to stdout/stderr.
+"""
 import os
 import re
 import subprocess
@@ -7,8 +14,12 @@ import time
 import xml.etree.ElementTree as ET
 
 
+def adb_bin():
+    return os.environ.get("ECR_REAL_ADB") or "adb"
+
+
 def adb(*args):
-    return subprocess.run(["adb", *args], capture_output=True, text=True, check=False)
+    return subprocess.run([adb_bin(), *args], capture_output=True, text=True, check=False)
 
 
 def dump_ui():
@@ -34,7 +45,6 @@ def parse_bounds(bounds_str):
 
 def find_clickable_by_text(root, labels):
     wanted = [l.lower() for l in labels]
-    # Prefer clickable nodes (React Native TouchableOpacity sets clickable=true + content-desc)
     for only_clickable in (True, False):
         for node in root.iter("node"):
             if only_clickable and node.attrib.get("clickable") != "true":
@@ -48,8 +58,24 @@ def find_clickable_by_text(root, labels):
     return None
 
 
+def find_edit_fields(root):
+    edits = []
+    for node in root.iter("node"):
+        if node.attrib.get("class") == "android.widget.EditText":
+            b = parse_bounds(node.attrib.get("bounds"))
+            if b:
+                edits.append({
+                    "bounds": b,
+                    "cx": b[4],
+                    "cy": b[5],
+                    "password": node.attrib.get("password") == "true",
+                    "focused": node.attrib.get("focused") == "true",
+                })
+    edits.sort(key=lambda item: item["cy"])
+    return edits
+
+
 def escape_adb_text(value):
-    # Escape characters that Android `input text` treats specially in sh
     special = set(r"""\ "'`$&|;()<>*?!~[]{}#""")
     out = []
     for ch in value:
@@ -64,12 +90,57 @@ def escape_adb_text(value):
 
 def clear_and_type(x, y, value):
     adb("shell", "input", "tap", str(x), str(y))
-    time.sleep(0.4)
+    time.sleep(0.5)
     adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
     for _ in range(5):
         adb("shell", "input", "keyevent", "KEYCODE_DEL")
     adb("shell", "input", "text", escape_adb_text(value))
-    time.sleep(0.4)
+    time.sleep(0.5)
+
+
+def perform_login(mode, email, password):
+    root = dump_ui()
+    if mode == "admin":
+        tab = find_clickable_by_text(root, ["Admin Command", "Admin"])
+        if tab:
+            adb("shell", "input", "tap", str(tab[0]), str(tab[1]))
+            time.sleep(0.8)
+            root = dump_ui()
+    elif mode == "staff":
+        tab = find_clickable_by_text(root, ["Staff"])
+        if tab:
+            adb("shell", "input", "tap", str(tab[0]), str(tab[1]))
+            time.sleep(0.8)
+            root = dump_ui()
+
+    # 1. Locate and fill Email field (must NOT be a password field)
+    edits = find_edit_fields(root)
+    if len(edits) < 2:
+        raise RuntimeError(f"crm_login: expected >=2 EditText fields, found {len(edits)}")
+    email_field = next((e for e in edits if not e["password"]), edits[0])
+    clear_and_type(email_field["cx"], email_field["cy"], email)
+
+    # 2. Re-dump UI XML AFTER keyboard opens / layout shifts to locate Password field
+    root = dump_ui()
+    edits = find_edit_fields(root)
+    pw_fields = [e for e in edits if e["password"]]
+    if not pw_fields:
+        raise RuntimeError("crm_login: refusing to type password — no password=true EditText found after re-dump")
+    pw_field = pw_fields[-1]
+    clear_and_type(pw_field["cx"], pw_field["cy"], password)
+
+    # 3. Dismiss soft keyboard if shown, re-dump UI XML, and tap Sign In
+    kb = adb("shell", "dumpsys", "input_method").stdout or ""
+    if "mInputShown=true" in kb:
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        time.sleep(0.6)
+
+    root = dump_ui()
+    btn = find_clickable_by_text(root, ["Sign In as Admin", "Sign In as Staff", "Sign In as Client", "Sign In", "Login", "Log In", "Continue"])
+    if not btn:
+        raise RuntimeError("crm_login: could not find Sign In button")
+    adb("shell", "input", "tap", str(btn[0]), str(btn[1]))
+    time.sleep(4)
 
 
 def main():
@@ -90,45 +161,7 @@ def main():
     if not email or not password:
         sys.exit(f"crm_login: missing credentials for mode '{mode}'")
 
-    root = dump_ui()
-    if mode == "admin":
-        tab = find_clickable_by_text(root, ["Admin Command", "Admin"])
-        if tab:
-            adb("shell", "input", "tap", str(tab[0]), str(tab[1]))
-            time.sleep(0.8)
-            root = dump_ui()
-    elif mode == "staff":
-        tab = find_clickable_by_text(root, ["Staff"])
-        if tab:
-            adb("shell", "input", "tap", str(tab[0]), str(tab[1]))
-            time.sleep(0.8)
-            root = dump_ui()
-
-    edits = []
-    for node in root.iter("node"):
-        if node.attrib.get("class") == "android.widget.EditText":
-            b = parse_bounds(node.attrib.get("bounds"))
-            if b:
-                edits.append(b)
-    edits.sort(key=lambda b: b[1])
-    if len(edits) < 2:
-        sys.exit(f"crm_login: expected >=2 EditText fields, found {len(edits)}")
-
-    clear_and_type(edits[0][4], edits[0][5], email)
-    clear_and_type(edits[1][4], edits[1][5], password)
-
-    # Dismiss soft keyboard if shown, then locate Sign In / Login button
-    kb = adb("shell", "dumpsys", "input_method").stdout or ""
-    if "mInputShown=true" in kb:
-        adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        time.sleep(0.6)
-
-    root = dump_ui()
-    btn = find_clickable_by_text(root, ["Sign In as Admin", "Sign In as Staff", "Sign In as Client", "Sign In", "Login", "Log In", "Continue"])
-    if not btn:
-        sys.exit("crm_login: could not find Sign In button")
-    adb("shell", "input", "tap", str(btn[0]), str(btn[1]))
-    time.sleep(4)
+    perform_login(mode, email, password)
     print(f"crm_login: submitted {mode} login")
 
 

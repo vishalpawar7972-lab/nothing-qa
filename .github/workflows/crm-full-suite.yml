@@ -1,0 +1,136 @@
+# Nothing QA — Unattended Sequential Full CRM Suite (Suites 02–06)
+# Runs strictly on ubuntu-latest in private repo nothing-qa-private (₹0 budget, FREE_ONLY=1).
+name: Nothing Media CRM Full QA Suite
+
+on:
+  workflow_dispatch:
+    inputs:
+      persona:
+        description: Android persona from personas.json
+        default: malik
+      build_run_id:
+        description: Private build run ID for nothing-media-crm-qa-apk
+        default: "49117964844"
+      max_turns:
+        description: Max turns per suite (protects OpenRouter free quota)
+        default: "55"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify privacy, secrets, free-only guardrails, and QA APK availability
+        env:
+          IS_PRIVATE: ${{ github.event.repository.private }}
+          BUILD_RUN_ID: ${{ inputs.build_run_id }}
+          GH_TOKEN: ${{ github.token }}
+          S1: ${{ secrets.ARTIFACT_PASSPHRASE }}
+          S2: ${{ secrets.LLM_API_KEY }}
+          S3: ${{ secrets.CRM_ADMIN_EMAIL }}
+          S4: ${{ secrets.CRM_ADMIN_PASSWORD }}
+          S5: ${{ secrets.CRM_STAFF_EMAIL }}
+          S6: ${{ secrets.CRM_STAFF_PASSWORD }}
+        run: |
+          [ "$IS_PRIVATE" = "true" ] || { echo "::error::Repository must be PRIVATE"; exit 1; }
+          test -s results_public.pem || { echo "::error::results_public.pem missing"; exit 1; }
+          TEMPLATE_KEY=3852fd09efc2d4fca26e8154e0595b241b82b850ddcc78bbee2961b03fb3a551
+          KEY=$(sha256sum results_public.pem | cut -d' ' -f1)
+          [ "$KEY" != "$TEMPLATE_KEY" ] || { echo "::error::results_public.pem is still the template key"; exit 1; }
+          for name in S1 S2 S3 S4 S5 S6; do
+            eval "val=\$$name"
+            [ -n "$val" ] || { echo "::error::Missing required GitHub secret ($name)"; exit 1; }
+          done
+          gh run view "$BUILD_RUN_ID" -R "$GITHUB_REPOSITORY" --json conclusion -q '.conclusion' | grep -qx 'success'
+
+  suite-02:
+    needs: preflight
+    if: always() && needs.preflight.result == 'success'
+    uses: ./.github/workflows/crm-apk-test.yml
+    secrets: inherit
+    with:
+      suite: 02-attendance
+      persona: ${{ inputs.persona }}
+      build_run_id: ${{ inputs.build_run_id }}
+      max_turns: ${{ inputs.max_turns }}
+
+  suite-03:
+    needs: [preflight, suite-02]
+    if: always() && needs.preflight.result == 'success' && !contains(needs.*.result, 'cancelled')
+    uses: ./.github/workflows/crm-apk-test.yml
+    secrets: inherit
+    with:
+      suite: 03-leads-clients
+      persona: ${{ inputs.persona }}
+      build_run_id: ${{ inputs.build_run_id }}
+      max_turns: ${{ inputs.max_turns }}
+
+  suite-04:
+    needs: [preflight, suite-03]
+    if: always() && needs.preflight.result == 'success' && !contains(needs.*.result, 'cancelled')
+    uses: ./.github/workflows/crm-apk-test.yml
+    secrets: inherit
+    with:
+      suite: 04-invoices-pdf
+      persona: ${{ inputs.persona }}
+      build_run_id: ${{ inputs.build_run_id }}
+      max_turns: ${{ inputs.max_turns }}
+
+  suite-05:
+    needs: [preflight, suite-04]
+    if: always() && needs.preflight.result == 'success' && !contains(needs.*.result, 'cancelled')
+    uses: ./.github/workflows/crm-apk-test.yml
+    secrets: inherit
+    with:
+      suite: 05-payments
+      persona: ${{ inputs.persona }}
+      build_run_id: ${{ inputs.build_run_id }}
+      max_turns: ${{ inputs.max_turns }}
+
+  suite-06:
+    needs: [preflight, suite-05]
+    if: always() && needs.preflight.result == 'success' && !contains(needs.*.result, 'cancelled')
+    uses: ./.github/workflows/crm-apk-test.yml
+    secrets: inherit
+    with:
+      suite: 06-pricing-sync-a11y
+      persona: ${{ inputs.persona }}
+      build_run_id: ${{ inputs.build_run_id }}
+      max_turns: ${{ inputs.max_turns }}
+
+  consolidate:
+    needs: [preflight, suite-02, suite-03, suite-04, suite-05, suite-06]
+    if: always() && needs.preflight.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Write consolidated suite summary
+        env:
+          R02: ${{ needs.suite-02.result }}
+          R03: ${{ needs.suite-03.result }}
+          R04: ${{ needs.suite-04.result }}
+          R05: ${{ needs.suite-05.result }}
+          R06: ${{ needs.suite-06.result }}
+          RUN_ID: ${{ github.run_id }}
+          PERSONA: ${{ inputs.persona }}
+        run: |
+          {
+            echo "# Nothing Media CRM QA — Suites 02–06 Summary"
+            echo ""
+            echo "- **Parent Run ID:** \`$RUN_ID\`"
+            echo "- **Persona:** \`$PERSONA\`"
+            echo "- **Model:** \`openrouter/free\` (\`FREE_ONLY=1\`, ₹0 budget)"
+            echo ""
+            echo "| Suite | Job Result | Encrypted Artifact |"
+            echo "|---|---|---|"
+            echo "| 02-attendance | $R02 | \`results-crm-02-attendance-$PERSONA\` |"
+            echo "| 03-leads-clients | $R03 | \`results-crm-03-leads-clients-$PERSONA\` |"
+            echo "| 04-invoices-pdf | $R04 | \`results-crm-04-invoices-pdf-$PERSONA\` |"
+            echo "| 05-payments | $R05 | \`results-crm-05-payments-$PERSONA\` |"
+            echo "| 06-pricing-sync-a11y | $R06 | \`results-crm-06-pricing-sync-a11y-$PERSONA\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,10 +1,12 @@
-# Nothing Media CRM — Suite 05: Partial Payments & Balance Calculations
+# Nothing Media CRM QA — Suite 05: Partial Payments & Balance Calculations
 
-Test **Nothing Media CRM** (`com.nothingmedia.crm`) partial payments and outstanding balance math using **only synthetic test data**.
+Test **Nothing Media CRM QA** (`com.nothingmedia.crm.qa`) partial payments and outstanding balance math using **only synthetic test data**.
 
-## Security Rules (Mandatory)
-- Sign in using `$CRM_ADMIN_EMAIL` and `$CRM_ADMIN_PASSWORD`.
-- **NEVER** write credentials into `report.md` or `findings.json`.
+## Deterministic Credential Injection (Mandatory)
+- **NEVER** read environment variables, inspect secrets, or type credentials manually.
+- Sign in as `[TEST_ADMIN]` using `python3 scripts/android/crm_login.py admin`.
+- **NEVER** write any email, password, or token into `report.md`, `findings.json`, or any printed output.
+- Distinguish actual CRM bugs from intentionally isolated backend features (`QA_BACKEND_ISOLATED`).
 
 ## Test Cases to Execute
 1. **Create Invoice for Payment Test**: Use or create a synthetic invoice (e.g., total `1000`).

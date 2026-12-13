@@ -1,10 +1,12 @@
-# Nothing Media CRM — Suite 03: Leads & Client Management
+# Nothing Media CRM QA — Suite 03: Leads & Client Management
 
-Test **Nothing Media CRM** (`com.nothingmedia.crm`) Leads and Client management using **only synthetic test data** (e.g., `"QA Test Lead 01"`, `"qa.lead01@example.com"`, `"+910000000001"`).
+Test **Nothing Media CRM QA** (`com.nothingmedia.crm.qa`) Leads and Client management using **only synthetic test data** (e.g., `"QA Test Lead 01"`, `"qa.lead01@example.com"`, `"+910000000001"`).
 
-## Security Rules (Mandatory)
-- Sign in using `$CRM_ADMIN_EMAIL` and `$CRM_ADMIN_PASSWORD`.
-- **NEVER** write credentials into `report.md` or `findings.json`.
+## Deterministic Credential Injection (Mandatory)
+- **NEVER** read environment variables, inspect secrets, or type credentials manually.
+- Sign in as `[TEST_ADMIN]` using `python3 scripts/android/crm_login.py admin`.
+- **NEVER** write any email, password, or token into `report.md`, `findings.json`, or any printed output.
+- Distinguish actual CRM bugs from intentionally isolated backend features (`QA_BACKEND_ISOLATED`).
 
 ## Test Cases to Execute
 1. **Lead/Client Validation**: Open Create Lead/Client and submit with empty required fields or invalid email/phone. Verify inline validation errors.

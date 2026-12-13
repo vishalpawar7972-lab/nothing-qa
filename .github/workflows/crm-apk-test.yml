@@ -4,6 +4,35 @@
 name: Nothing Media CRM QA
 
 on:
+  workflow_call:
+    inputs:
+      suite:
+        type: string
+        required: true
+      persona:
+        type: string
+        default: malik
+      app_id:
+        type: string
+        default: com.nothingmedia.crm.qa
+      build_run_id:
+        type: string
+        default: "49117964844"
+      apk_sha256:
+        type: string
+        default: "c83368c74ad048ceae4dd9ee8b7e61c27ada95bc7e8ff4c72fc53d459f554c3a"
+      model:
+        type: string
+        default: openrouter/free
+      llm_base_url:
+        type: string
+        default: https://openrouter.ai/api
+      max_turns:
+        type: string
+        default: "55"
+      record_video:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       suite:
@@ -100,7 +129,7 @@ jobs:
   android-crm:
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:

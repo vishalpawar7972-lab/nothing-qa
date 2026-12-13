@@ -1,10 +1,12 @@
-# Nothing Media CRM — Suite 04: Invoices & PDF Generation
+# Nothing Media CRM QA — Suite 04: Invoices & PDF Generation
 
-Test **Nothing Media CRM** (`com.nothingmedia.crm`) invoice lifecycle and PDF generation using **only synthetic test data**.
+Test **Nothing Media CRM QA** (`com.nothingmedia.crm.qa`) invoice lifecycle and PDF generation using **only synthetic test data**.
 
-## Security Rules (Mandatory)
-- Sign in using `$CRM_ADMIN_EMAIL` and `$CRM_ADMIN_PASSWORD`.
-- **NEVER** write credentials into `report.md` or `findings.json`.
+## Deterministic Credential Injection (Mandatory)
+- **NEVER** read environment variables, inspect secrets, or type credentials manually.
+- Sign in as `[TEST_ADMIN]` using `python3 scripts/android/crm_login.py admin`.
+- **NEVER** write any email, password, or token into `report.md`, `findings.json`, or any printed output.
+- Distinguish actual CRM bugs from intentionally isolated backend features (`QA_BACKEND_ISOLATED`).
 
 ## Test Cases to Execute
 1. **Create Synthetic Invoice**: Create a new invoice for a synthetic test client (`QA Test Client 01`) with 1–2 line items. Verify subtotal, tax (if any), and total calculation.
