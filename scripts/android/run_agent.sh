@@ -164,7 +164,7 @@ case "${MAP:-none}" in
   *)
     source scripts/llm_env.sh || exit 1
     DEFAULT_MAX_TURNS=400
-    [ "${FREE_ONLY:-0}" = "1" ] && DEFAULT_MAX_TURNS=35
+    [ "${FREE_ONLY:-0}" = "1" ] && DEFAULT_MAX_TURNS=60
     TURNS_LIMIT="${MAX_TURNS:-$DEFAULT_MAX_TURNS}"
     ECR_ACTION_LOG="$PWD/results/$PERSONA/actions.tsv"
     export ECR_ACTION_LOG
