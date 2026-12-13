@@ -1,0 +1,42 @@
+# Never commit the private key that decrypts results
+*_private.pem
+*.pem
+!results_public.pem
+*.key
+*.key.bin
+*.enc
+*.keystore
+*.jks
+*.p12
+
+# Environment files, credentials, and secrets
+.env
+.env.*
+*.env
+.dev.vars
+*credentials*
+*secret*
+!.github/ISSUE_TEMPLATE/*
+
+# Private APKs, builds, and client data
+*.apk
+*.aab
+*.ipa
+apks/*.apk
+client-data/
+clients/
+private/
+
+# Local run outputs, decrypted results, and caches
+/runs/
+results/
+results.enc/
+out/
+.wrangler/
+node_modules/
+demo-app/android/
+demo-app/ios/
+demo-app/.expo/
+.DS_Store
+__pycache__/
+*.pyc
