@@ -178,6 +178,9 @@ switch ($Command) {
     $env:PYTHONUTF8 = "1"
     Write-Host "Collecting and decrypting run $RunId via Git Bash..."
     & $bash "scripts/collect.sh" $RunId
+    if ($LASTEXITCODE -eq 0 -and -not (Test-Path "runs/$RunId/SUMMARY.md")) {
+      python "scripts/summarize.py" "runs/$RunId" | Out-File -FilePath "runs/$RunId/SUMMARY.md" -Encoding utf8
+    }
     exit $LASTEXITCODE
   }
 
