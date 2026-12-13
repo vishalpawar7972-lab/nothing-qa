@@ -34,7 +34,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $RepoRoot
 
-function function Assert-FreeModel {
+function Assert-FreeModel {
   if ($AllowPaid) { return }
   if (-not $LlmBaseUrl) {
     throw "FREE_ONLY guardrail: -LlmBaseUrl is required (e.g. https://openrouter.ai/api). Never fall back to paid Anthropic models."
