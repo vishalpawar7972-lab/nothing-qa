@@ -1,0 +1,224 @@
+# Nothing QA — Secure Android APK Testing for Nothing Media CRM (com.nothingmedia.crm)
+# Runs strictly on ubuntu-latest (0 macOS minutes; 2,000 free Linux mins/month on private repos).
+# Never logs credentials, never falls back to paid AI models (FREE_ONLY=1).
+name: Nothing Media CRM QA
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Focused test suite to run (or robot for $0 no-AI fallback)
+        type: choice
+        options:
+          - 01-auth-rbac
+          - 02-attendance
+          - 03-leads-clients
+          - 04-invoices-pdf
+          - 05-payments
+          - 06-pricing-sync-a11y
+          - robot
+        default: 01-auth-rbac
+      persona:
+        description: Android persona from personas.json (single persona to stay within free quotas)
+        default: malik
+      app_id:
+        description: Android package ID
+        default: com.nothingmedia.crm
+      model:
+        description: Free AI model (OpenRouter :free or openrouter/free)
+        default: openrouter/free
+      llm_base_url:
+        description: Anthropic-compatible free API base URL
+        default: https://openrouter.ai/api
+      max_turns:
+        description: Max agent turns per suite (protects free API quota)
+        default: "45"
+      record_video:
+        description: Record emulator screen (encrypted)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      android: ${{ steps.m.outputs.android }}
+      brief: ${{ steps.b.outputs.brief }}
+      map_mode: ${{ steps.b.outputs.map_mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check encryption & free-only guardrails
+        env:
+          SUITE: ${{ inputs.suite }}
+          MODEL: ${{ inputs.model }}
+          LLM_BASE_URL: ${{ inputs.llm_base_url }}
+          IS_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          test -s results_public.pem || { echo "::error::results_public.pem is missing"; exit 1; }
+          TEMPLATE_KEY=3852fd09efc2d4fca26e8154e0595b241b82b850ddcc78bbee2961b03fb3a551
+          KEY=$(sha256sum results_public.pem | cut -d' ' -f1)
+          [ "$KEY" != "$TEMPLATE_KEY" ] || { echo "::error::results_public.pem is still the template key"; exit 1; }
+          if [ "$SUITE" != "robot" ]; then
+            [ -n "$LLM_BASE_URL" ] || { echo "::error::FREE_ONLY=1: llm_base_url is required"; exit 1; }
+            case "$LLM_BASE_URL" in
+              *openrouter.ai*)
+                case "$MODEL" in
+                  openrouter/free|*:free) ;;
+                  *) echo "::error::FREE_ONLY=1: refusing non-free model '$MODEL'"; exit 1 ;;
+                esac ;;
+            esac
+          fi
+          if [ -f "apks/nothing-media-crm.apk" ] && [ "$IS_PRIVATE" != "true" ]; then
+            echo "::error::Private CRM APK must never be stored in a public repository"; exit 1
+          fi
+      - id: m
+        env:
+          A: ${{ inputs.persona }}
+        run: PERSONAS="$A" PLATFORM=android python3 scripts/matrix.py >> "$GITHUB_OUTPUT"
+      - id: b
+        env:
+          SUITE: ${{ inputs.suite }}
+        run: |
+          if [ "$SUITE" = "robot" ]; then
+            echo "brief=AGENT_BRIEF.md" >> "$GITHUB_OUTPUT"
+            echo "map_mode=robot" >> "$GITHUB_OUTPUT"
+          else
+            echo "brief=briefs/crm/${SUITE}.md" >> "$GITHUB_OUTPUT"
+            echo "map_mode=none" >> "$GITHUB_OUTPUT"
+          fi
+
+  android-crm:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.android) }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+
+      - name: Mask CRM secrets in logs
+        env:
+          S1: ${{ secrets.CRM_APK_URL }}
+          S2: ${{ secrets.CRM_ADMIN_EMAIL }}
+          S3: ${{ secrets.CRM_ADMIN_PASSWORD }}
+          S4: ${{ secrets.CRM_STAFF_EMAIL }}
+          S5: ${{ secrets.CRM_STAFF_PASSWORD }}
+        run: |
+          for s in "$S1" "$S2" "$S3" "$S4" "$S5"; do
+            [ -n "$s" ] && echo "::add-mask::$s"
+          done
+
+      - name: Fetch prebuilt CRM APK (private secret URL or private repo)
+        env:
+          CRM_APK_URL: ${{ secrets.CRM_APK_URL }}
+          IS_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          if [ -n "$CRM_APK_URL" ]; then
+            curl -fsSL "$CRM_APK_URL" -o app.apk
+          elif [ "$IS_PRIVATE" = "true" ] && [ -f "apks/nothing-media-crm.apk" ]; then
+            cp "apks/nothing-media-crm.apk" app.apk
+          else
+            echo "::error::No CRM APK provided. Set CRM_APK_URL secret or place apks/nothing-media-crm.apk in a private repo."
+            exit 1
+          fi
+          test -s app.apk || { echo "::error::app.apk is empty"; exit 1; }
+
+      - run: pip install -q pillow && npm install -g --silent @anthropic-ai/claude-code
+
+      - name: Device profile (fallback to pixel_6)
+        id: profile
+        env: { WANTED: "${{ matrix.profile }}" }
+        run: |
+          if "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" list device -c 2>/dev/null | grep -qx "$WANTED"; then
+            echo "profile=$WANTED" >> "$GITHUB_OUTPUT"
+          else
+            echo "profile=pixel_6" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+      - name: Emulator + Nothing Media CRM QA Agent
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          PERSONA: ${{ matrix.persona }}
+          DEVICE: ${{ matrix.device }}
+          FONT_SCALE: ${{ matrix.font_scale }}
+          THEME: ${{ matrix.theme }}
+          INCREASE_CONTRAST: ${{ matrix.increase_contrast }}
+          COLOR_FILTER: ${{ matrix.color_filter }}
+          NETWORK: ${{ matrix.network }}
+          LOCALE: ${{ matrix.locale }}
+          GEO: ${{ matrix.geo }}
+          APP_ID: ${{ inputs.app_id }}
+          BRIEF: ${{ needs.plan.outputs.brief }}
+          MODEL: ${{ inputs.model }}
+          LLM_BASE_URL: ${{ inputs.llm_base_url }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          FREE_ONLY: "1"
+          MAX_TURNS: ${{ inputs.max_turns }}
+          MAP: ${{ needs.plan.outputs.map_mode }}
+          BLOCK_HOSTS: ""
+          RECORD_VIDEO: ${{ inputs.record_video }}
+          CRM_ADMIN_EMAIL: ${{ secrets.CRM_ADMIN_EMAIL }}
+          CRM_ADMIN_PASSWORD: ${{ secrets.CRM_ADMIN_PASSWORD }}
+          CRM_STAFF_EMAIL: ${{ secrets.CRM_STAFF_EMAIL }}
+          CRM_STAFF_PASSWORD: ${{ secrets.CRM_STAFF_PASSWORD }}
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: ${{ steps.profile.outputs.profile }}
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash scripts/android/run_agent.sh
+
+      - name: Redact CRM credentials from generated text artifacts
+        if: always()
+        env:
+          S2: ${{ secrets.CRM_ADMIN_EMAIL }}
+          S3: ${{ secrets.CRM_ADMIN_PASSWORD }}
+          S4: ${{ secrets.CRM_STAFF_EMAIL }}
+          S5: ${{ secrets.CRM_STAFF_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          secrets = [os.environ.get(k, "") for k in ("S2", "S3", "S4", "S5") if os.environ.get(k)]
+          if not secrets:
+              raise SystemExit(0)
+          exts = {".md", ".json", ".tsv", ".txt"}
+          for p in Path("results").rglob("*"):
+              if p.is_file() and p.suffix.lower() in exts:
+                  txt = p.read_text(encoding="utf-8", errors="replace")
+                  new = txt
+                  for s in secrets:
+                      new = new.replace(s, "[REDACTED_CREDENTIAL]")
+                  if new != txt:
+                      p.write_text(new, encoding="utf-8")
+          PY
+
+      - name: Restore trusted scripts
+        if: always()
+        run: git checkout -- scripts results_public.pem
+
+      - name: Encrypt results
+        if: always()
+        run: bash scripts/encrypt_results.sh "${{ matrix.persona }}"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: "results-crm-${{ inputs.suite }}-${{ matrix.persona }}"
+          path: results.enc/
+          retention-days: 14

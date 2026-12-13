@@ -1,0 +1,50 @@
+{
+  "name": "Nothing Media CRM",
+  "app_id": "com.nothingmedia.crm",
+  "framework": "expo",
+  "backend": "Firebase Authentication + Firestore (staging/test environment only)",
+  "roles": ["admin", "staff"],
+  "default_persona": "malik",
+  "max_turns_per_suite": 45,
+  "free_only": true,
+  "llm_base_url": "https://openrouter.ai/api",
+  "model": "openrouter/free",
+  "suites": [
+    {
+      "id": "01-auth-rbac",
+      "name": "Admin & Staff Authentication and RBAC",
+      "brief": "briefs/crm/01-auth-rbac.md",
+      "roles": ["admin", "staff"]
+    },
+    {
+      "id": "02-attendance",
+      "name": "Attendance Check-in/Out, Duplicate Prevention & Admin Management",
+      "brief": "briefs/crm/02-attendance.md",
+      "roles": ["staff", "admin"]
+    },
+    {
+      "id": "03-leads-clients",
+      "name": "Leads and Client Management",
+      "brief": "briefs/crm/03-leads-clients.md",
+      "roles": ["admin"]
+    },
+    {
+      "id": "04-invoices-pdf",
+      "name": "Invoice Creation, Editing, Deletion & PDF Generation",
+      "brief": "briefs/crm/04-invoices-pdf.md",
+      "roles": ["admin"]
+    },
+    {
+      "id": "05-payments",
+      "name": "Partial Payments, Outstanding Balances & Calculations",
+      "brief": "briefs/crm/05-payments.md",
+      "roles": ["admin"]
+    },
+    {
+      "id": "06-pricing-sync-a11y",
+      "name": "Price Editing, Categories, Firebase Sync, UI & Accessibility",
+      "brief": "briefs/crm/06-pricing-sync-a11y.md",
+      "roles": ["admin"]
+    }
+  ]
+}

@@ -10,7 +10,7 @@
 #>
 param(
   [Parameter(Position = 0)]
-  [ValidateSet("setup", "test-apk", "test-demo", "test-robot", "collect", "dashboard", "status", "help")]
+  [ValidateSet("setup", "test-apk", "test-demo", "test-robot", "test-crm", "collect", "dashboard", "status", "help")]
   [string]$Command = "help",
 
   [string]$ApkUrl = "",
@@ -27,7 +27,8 @@ param(
   [string]$MapMode = "none",
   [switch]$RecordVideo,
   [switch]$ReplayPath,
-  [string]$RunId = ""
+  [string]$RunId = "",
+  [string]$Suite = "01-auth-rbac"
 )
 
 $ErrorActionPreference = "Stop"
@@ -89,6 +90,21 @@ switch ($Command) {
       gh auth login
     }
     & powershell -ExecutionPolicy Bypass -File ".\setup.ps1"
+    exit $LASTEXITCODE
+  }
+
+  "test-crm" {
+    if ($Suite -ne "robot") { Assert-FreeModel }
+    $repoVis = gh repo view --json visibility -q .visibility
+    if ($repoVis -eq "PUBLIC" -and (Test-Path "apks/nothing-media-crm.apk")) {
+      throw "SECURITY BLOCK: Refusing to run with apks/nothing-media-crm.apk in a PUBLIC repo. Use a private repo or CRM_APK_URL secret."
+    }
+    Write-Host "Triggering Nothing Media CRM QA suite '$Suite' (persona: $Personas, model: $Model)..."
+    & gh workflow run crm-apk-test.yml `
+      -f "suite=$Suite" `
+      -f "persona=$Personas" `
+      -f "model=$Model" `
+      -f "llm_base_url=$LlmBaseUrl"
     exit $LASTEXITCODE
   }
 
