@@ -34,20 +34,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $RepoRoot
 
-function Assert-FreeModel {
-  if ($AllowPaid) { return }
-  if (-not $LlmBaseUrl) {
-    throw "FREE_ONLY guardrail: -LlmBaseUrl is required (e.g. https://openrouter.ai/api). Never fall back to paid Anthropic models."
-  }
-  if ($LlmBaseUrl -match "openrouter\.ai" -and $Model -ne "openrouter/free" -and -not $Model.EndsWith(":free")) {
-    throw "FREE_ONLY guardrail: OpenRouter model '$Model' is not a :free model. Use 'openrouter/free' or '<model>:free'."
-  }
-  if ($LlmBaseUrl -match "workers\.dev" -and -not $Model.StartsWith("@cf/")) {
-    throw "FREE_ONLY guardrail: Workers AI model '$Model' must start with '@cf/'."
-  }
-}
-
-Ensure-ToolsOnPath {
+function Ensure-ToolsOnPath {
   $gitDir = Join-Path $env:LOCALAPPDATA "Programs\Git"
   $ghDir  = Join-Path $env:LOCALAPPDATA "Programs\gh"
   $prepend = @()
