@@ -15,6 +15,7 @@ Test **Nothing Media CRM QA** (`com.nothingmedia.crm.qa`) attendance workflows u
 4. **Admin Attendance Management**: Sign out of Staff, sign in as `[TEST_ADMIN]`, open Attendance Management, and verify `[TEST_STAFF]`'s check-in/out record is visible and manageable (filter/view/edit if supported).
 5. **Layout & Crash Check**: Verify no clipped text, unresponsive buttons, or unhandled errors.
 
-## Required Outputs
-- Capture numbered screenshots with `python3 scripts/android/screen.py results/$PERSONA NN`.
-- Write `results/$PERSONA/report.md` (with Pass/Fail/Untested per test case, confirmed bugs vs suspicions, severity, steps, expected vs actual, screenshots, recommended fixes) and `results/$PERSONA/findings.json`.
+## Required Outputs (Save Immediately After Each Case)
+After **every single test case**, immediately run:
+`python3 scripts/android/crm_report.py record results/$PERSONA --case "<Case Name>" --status <Pass|Fail|Blocked> --screenshots "01,02" --expected "..." --actual "..." --fix "..." [--confirmed-bug]`
+At the end, run `python3 scripts/android/crm_report.py finalize results/$PERSONA --planned "Staff Check-In|Duplicate Check-In Prevention|Staff Check-Out|Admin Attendance Management|Layout & Crash Check"`.

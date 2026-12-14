@@ -15,6 +15,7 @@ Test **Nothing Media CRM QA** (`com.nothingmedia.crm.qa`) Leads and Client manag
 4. **Edit Lead/Client**: Update a field (e.g., notes or status) and verify the change persists.
 5. **UI, Keyboard & Accessibility**: Check if the keyboard hides Submit/Save buttons or if long names clip.
 
-## Required Outputs
-- Capture numbered screenshots with `python3 scripts/android/screen.py results/$PERSONA NN`.
-- Write `results/$PERSONA/report.md` (Pass/Fail/Untested per test case, confirmed bugs vs suspicions, severity, steps, expected vs actual, screenshots, recommended fixes) and `results/$PERSONA/findings.json`.
+## Required Outputs (Save Immediately After Each Case)
+After **every single test case**, immediately run:
+`python3 scripts/android/crm_report.py record results/$PERSONA --case "<Case Name>" --status <Pass|Fail|Blocked> --screenshots "01,02" --expected "..." --actual "..." --fix "..." [--confirmed-bug]`
+At the end, run `python3 scripts/android/crm_report.py finalize results/$PERSONA --planned "Lead & Client Validation|Create Synthetic Lead & Client|Search & View Details|Edit Lead & Client|UI & Keyboard Accessibility"`.

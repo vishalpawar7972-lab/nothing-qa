@@ -29,7 +29,7 @@ on:
         default: https://openrouter.ai/api
       max_turns:
         type: string
-        default: "55"
+        default: "75"
       record_video:
         type: boolean
         default: false
@@ -236,7 +236,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash scripts/android/run_agent.sh
 
-      - name: Redact CRM credentials from generated text artifacts
+      - name: Remove isolated credentials file and redact generated artifacts
         if: always()
         env:
           S2: ${{ secrets.CRM_ADMIN_EMAIL }}
@@ -244,6 +244,7 @@ jobs:
           S4: ${{ secrets.CRM_STAFF_EMAIL }}
           S5: ${{ secrets.CRM_STAFF_PASSWORD }}
         run: |
+          rm -f "${RUNNER_TEMP:-/tmp}/.crm_creds.json"
           python3 - <<'PY'
           import os
           from pathlib import Path

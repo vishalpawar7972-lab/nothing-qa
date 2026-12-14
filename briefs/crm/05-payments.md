@@ -15,6 +15,8 @@ Test **Nothing Media CRM QA** (`com.nothingmedia.crm.qa`) partial payments and o
 4. **Complete Remaining Payment**: Record the remaining `600`. Verify outstanding balance = `0` and status updates to `Paid`.
 5. **UI & Precision Check**: Verify currency formatting, rounding, and no clipped numbers.
 
-## Required Outputs
-- Capture numbered screenshots with `python3 scripts/android/screen.py results/$PERSONA NN`.
-- Write `results/$PERSONA/report.md` (Pass/Fail/Untested per test case, confirmed bugs vs suspicions, severity, steps, expected vs actual, screenshots, recommended fixes) and `results/$PERSONA/findings.json`.
+## Required Outputs (Save Immediately After Each Case)
+Use `python3 scripts/android/crm_check.py balance` and `python3 scripts/android/crm_check.py overpayment` for deterministic math/validation checks.
+After **every single test case**, immediately run:
+`python3 scripts/android/crm_report.py record results/$PERSONA --case "<Case Name>" --status <Pass|Fail|Blocked> --screenshots "01,02" --expected "..." --actual "..." --fix "..." [--confirmed-bug]`
+At the end, run `python3 scripts/android/crm_report.py finalize results/$PERSONA --planned "Create Payment Test Invoice|Record Partial Payment|Overpayment & Zero Validation|Complete Remaining Payment|UI & Precision Check"`.

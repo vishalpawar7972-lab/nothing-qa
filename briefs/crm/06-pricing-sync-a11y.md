@@ -16,6 +16,7 @@ Test **Nothing Media CRM QA** (`com.nothingmedia.crm.qa`) price editing, categor
 4. **Navigation & Crash Check**: Visit main tabs/drawers and check `adb logcat -d` for unhandled exceptions or fatal crashes.
 5. **Accessibility & Layout**: Check font scaling, touch target sizes, contrast, and bottom nav bar overlap.
 
-## Required Outputs
-- Capture numbered screenshots with `python3 scripts/android/screen.py results/$PERSONA NN`.
-- Write `results/$PERSONA/report.md` (Pass/Fail/Untested per test case, confirmed bugs vs suspicions, severity, steps, expected vs actual, screenshots, recommended fixes) and `results/$PERSONA/findings.json`.
+## Required Outputs (Save Immediately After Each Case)
+After **every single test case**, immediately run:
+`python3 scripts/android/crm_report.py record results/$PERSONA --case "<Case Name>" --status <Pass|Fail|Blocked> --screenshots "01,02" --expected "..." --actual "..." --fix "..." [--confirmed-bug]`
+At the end, run `python3 scripts/android/crm_report.py finalize results/$PERSONA --planned "Category Management|Price Editing|Firebase Sync Persistence|Navigation & Crash Check|Accessibility & Layout"`.

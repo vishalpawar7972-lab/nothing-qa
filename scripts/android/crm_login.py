@@ -1,17 +1,23 @@
 """Deterministic credential injection for Nothing Media CRM QA.
 
-- Re-dumps UI XML after every field tap/focus change so keyboard layout shifts
-  never cause stale coordinates.
-- Refuses to type a password unless the target EditText has password="true".
-- Bypasses the adb action-log shim when ECR_REAL_ADB is set and never prints
-  credentials to stdout/stderr.
+Security guarantees:
+- Reads credentials from isolated CRM_CREDS_FILE (chmod 600) outside the AI
+  agent's workspace and environment, or env vars when invoked standalone.
+- Polls UI XML until EditText bounds stabilize across consecutive dumps
+  (eliminates keyboard-animation race conditions).
+- Verifies that the focused EditText has focused="true" AND password="true"
+  immediately before typing any password; aborts safely otherwise.
+- Bypasses the adb action-log shim via ECR_REAL_ADB, never takes screenshots,
+  and never prints credentials to stdout/stderr.
 """
+import json
 import os
 import re
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 
 def adb_bin():
@@ -65,7 +71,7 @@ def find_edit_fields(root):
             b = parse_bounds(node.attrib.get("bounds"))
             if b:
                 edits.append({
-                    "bounds": b,
+                    "bounds": b[:4],
                     "cx": b[4],
                     "cy": b[5],
                     "password": node.attrib.get("password") == "true",
@@ -73,6 +79,25 @@ def find_edit_fields(root):
                 })
     edits.sort(key=lambda item: item["cy"])
     return edits
+
+
+def ui_signature(edits):
+    return tuple((e["password"], e["bounds"]) for e in edits)
+
+
+def wait_for_stable_ui(max_polls=8, poll_interval=0.4):
+    prev_sig = None
+    last_root = None
+    for _ in range(max_polls):
+        root = dump_ui()
+        edits = find_edit_fields(root)
+        sig = ui_signature(edits)
+        if prev_sig is not None and sig == prev_sig and len(edits) >= 2:
+            return root, edits
+        prev_sig = sig
+        last_root = root
+        time.sleep(poll_interval)
+    return last_root, find_edit_fields(last_root)
 
 
 def escape_adb_text(value):
@@ -88,54 +113,94 @@ def escape_adb_text(value):
     return "".join(out)
 
 
-def clear_and_type(x, y, value):
+def focus_and_clear(x, y):
     adb("shell", "input", "tap", str(x), str(y))
-    time.sleep(0.5)
+    time.sleep(0.3)
     adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
-    for _ in range(5):
+    for _ in range(6):
         adb("shell", "input", "keyevent", "KEYCODE_DEL")
-    adb("shell", "input", "text", escape_adb_text(value))
-    time.sleep(0.5)
+
+
+def load_credentials(mode):
+    if mode == "invalid":
+        return "invalid.qa.user@example.com", "WrongPassword123"
+
+    creds_file = os.environ.get("CRM_CREDS_FILE", "")
+    if creds_file and Path(creds_file).is_file():
+        data = json.loads(Path(creds_file).read_text(encoding="utf-8"))
+        entry = data.get(mode, {})
+        email = entry.get("email", "")
+        password = entry.get("password", "")
+        if email and password:
+            return email, password
+
+    if mode == "admin":
+        return os.environ.get("CRM_ADMIN_EMAIL", ""), os.environ.get("CRM_ADMIN_PASSWORD", "")
+    return os.environ.get("CRM_STAFF_EMAIL", ""), os.environ.get("CRM_STAFF_PASSWORD", "")
 
 
 def perform_login(mode, email, password):
-    root = dump_ui()
+    root, edits = wait_for_stable_ui()
     if mode == "admin":
         tab = find_clickable_by_text(root, ["Admin Command", "Admin"])
         if tab:
             adb("shell", "input", "tap", str(tab[0]), str(tab[1]))
-            time.sleep(0.8)
-            root = dump_ui()
+            root, edits = wait_for_stable_ui()
     elif mode == "staff":
         tab = find_clickable_by_text(root, ["Staff"])
         if tab:
             adb("shell", "input", "tap", str(tab[0]), str(tab[1]))
-            time.sleep(0.8)
-            root = dump_ui()
+            root, edits = wait_for_stable_ui()
 
-    # 1. Locate and fill Email field (must NOT be a password field)
-    edits = find_edit_fields(root)
     if len(edits) < 2:
         raise RuntimeError(f"crm_login: expected >=2 EditText fields, found {len(edits)}")
+
+    # 1. Focus & fill Email field (must NOT be password=true)
     email_field = next((e for e in edits if not e["password"]), edits[0])
-    clear_and_type(email_field["cx"], email_field["cy"], email)
+    focus_and_clear(email_field["cx"], email_field["cy"])
+    _, post_tap_edits = wait_for_stable_ui()
+    focused_email = [e for e in post_tap_edits if e["focused"] and not e["password"]]
+    if not focused_email:
+        # Re-tap on stabilized coordinates if keyboard animation shifted focus
+        stabilized_email = next((e for e in post_tap_edits if not e["password"]), None)
+        if not stabilized_email:
+            raise RuntimeError("crm_login: aborting — no non-password EditText available for email")
+        focus_and_clear(stabilized_email["cx"], stabilized_email["cy"])
+        _, post_tap_edits = wait_for_stable_ui()
+        if not any(e["focused"] and not e["password"] for e in post_tap_edits):
+            raise RuntimeError("crm_login: aborting — email EditText failed focus verification")
+    adb("shell", "input", "text", escape_adb_text(email))
 
-    # 2. Re-dump UI XML AFTER keyboard opens / layout shifts to locate Password field
-    root = dump_ui()
-    edits = find_edit_fields(root)
-    pw_fields = [e for e in edits if e["password"]]
-    if not pw_fields:
-        raise RuntimeError("crm_login: refusing to type password — no password=true EditText found after re-dump")
-    pw_field = pw_fields[-1]
-    clear_and_type(pw_field["cx"], pw_field["cy"], password)
+    # 2. Stabilize UI after email entry, tap Password field, and verify focus + password=true
+    _, edits_after_email = wait_for_stable_ui()
+    pw_candidates = [e for e in edits_after_email if e["password"]]
+    if not pw_candidates:
+        raise RuntimeError("crm_login: aborting — no password=true EditText found")
+    pw_field = pw_candidates[-1]
+    focus_and_clear(pw_field["cx"], pw_field["cy"])
 
-    # 3. Dismiss soft keyboard if shown, re-dump UI XML, and tap Sign In
+    _, edits_before_pw = wait_for_stable_ui()
+    focused_pw = [e for e in edits_before_pw if e["focused"] and e["password"]]
+    if not focused_pw:
+        # One re-tap on stabilized coordinates if keyboard shifted
+        pw_retry = [e for e in edits_before_pw if e["password"]]
+        if not pw_retry:
+            raise RuntimeError("crm_login: aborting — no password=true EditText after stabilization")
+        focus_and_clear(pw_retry[-1]["cx"], pw_retry[-1]["cy"])
+        _, edits_before_pw = wait_for_stable_ui()
+        focused_pw = [e for e in edits_before_pw if e["focused"] and e["password"]]
+        if not focused_pw:
+            raise RuntimeError("crm_login: aborting — focused field is not password=true")
+
+    adb("shell", "input", "text", escape_adb_text(password))
+
+    # 3. Dismiss soft keyboard if shown, stabilize, and tap Sign In
     kb = adb("shell", "dumpsys", "input_method").stdout or ""
     if "mInputShown=true" in kb:
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        time.sleep(0.6)
+        time.sleep(0.5)
 
-    root = dump_ui()
+    root, _ = wait_for_stable_ui()
     btn = find_clickable_by_text(root, ["Sign In as Admin", "Sign In as Staff", "Sign In as Client", "Sign In", "Login", "Log In", "Continue"])
     if not btn:
         raise RuntimeError("crm_login: could not find Sign In button")
@@ -148,16 +213,7 @@ def main():
         sys.exit("Usage: python3 scripts/android/crm_login.py <admin|staff|invalid>")
 
     mode = sys.argv[1]
-    if mode == "admin":
-        email = os.environ.get("CRM_ADMIN_EMAIL", "")
-        password = os.environ.get("CRM_ADMIN_PASSWORD", "")
-    elif mode == "staff":
-        email = os.environ.get("CRM_STAFF_EMAIL", "")
-        password = os.environ.get("CRM_STAFF_PASSWORD", "")
-    else:
-        email = "invalid.qa.user@example.com"
-        password = "WrongPassword123"
-
+    email, password = load_credentials(mode)
     if not email or not password:
         sys.exit(f"crm_login: missing credentials for mode '{mode}'")
 

@@ -118,7 +118,7 @@ export ECR_REAL_ADB
 # The app under test writes the text this agent reads, so a tool grant is a trust boundary.
 # Read is the files the briefs name (not the workspace: .git/config holds a token), writes stay
 # in results/. No `cat`: Read covers the same files.
-ALLOWED="Bash(adb:*),Bash(python3 scripts/android/screen.py:*),Bash(python3 scripts/android/type.py:*),Bash(python3 scripts/android/crm_login.py:*),Bash(sleep:*),Bash(ls:*),Bash(mkdir:*),Read(AGENT_BRIEF.md),Read(briefs/**),Read(personas.json),Read(bug_report.md),Read(results/**),Write(./results/**),Edit(./results/**)"
+ALLOWED="Bash(adb:*),Bash(python3 scripts/android/screen.py:*),Bash(python3 scripts/android/type.py:*),Bash(python3 scripts/android/crm_login.py:*),Bash(python3 scripts/android/crm_report.py:*),Bash(python3 scripts/android/crm_check.py:*),Bash(sleep:*),Bash(ls:*),Bash(mkdir:*),Read(AGENT_BRIEF.md),Read(briefs/**),Read(personas.json),Read(bug_report.md),Read(results/**),Write(./results/**),Edit(./results/**)"
 SETTINGS="Device: ${DEVICE}, font scale x${FONT_SCALE:-1.0}, theme ${THEME:-light}${A11Y}, language $LOCALE."
 CODE=0
 # The map maker's agent, for the forms the robot could not pass: map_agent <model> <folder>
@@ -166,6 +166,14 @@ case "${MAP:-none}" in
     DEFAULT_MAX_TURNS=400
     [ "${FREE_ONLY:-0}" = "1" ] && DEFAULT_MAX_TURNS=60
     TURNS_LIMIT="${MAX_TURNS:-$DEFAULT_MAX_TURNS}"
+    # Isolate CRM credentials outside the AI agent's process environment
+    if [ -n "${CRM_ADMIN_EMAIL:-}${CRM_STAFF_EMAIL:-}" ]; then
+      CRM_CREDS_FILE="${RUNNER_TEMP:-/tmp}/.crm_creds.json"
+      export CRM_CREDS_FILE
+      python3 -c 'import json, os; open(os.environ["CRM_CREDS_FILE"], "w").write(json.dumps({"admin": {"email": os.environ.get("CRM_ADMIN_EMAIL", ""), "password": os.environ.get("CRM_ADMIN_PASSWORD", "")}, "staff": {"email": os.environ.get("CRM_STAFF_EMAIL", ""), "password": os.environ.get("CRM_STAFF_PASSWORD", "")}}))'
+      chmod 600 "$CRM_CREDS_FILE"
+      unset CRM_ADMIN_EMAIL CRM_ADMIN_PASSWORD CRM_STAFF_EMAIL CRM_STAFF_PASSWORD
+    fi
     ECR_ACTION_LOG="$PWD/results/$PERSONA/actions.tsv"
     export ECR_ACTION_LOG
     : > "$ECR_ACTION_LOG"
@@ -173,6 +181,7 @@ case "${MAP:-none}" in
       --model "${MODEL:-sonnet}" --max-turns "$TURNS_LIMIT" --output-format json --tools "$AGENT_TOOLS" --allowedTools "$ALLOWED" \
       > results/agent-output.json 2> results/agent-errors.txt
     CODE=$?
+    python3 scripts/android/crm_report.py finalize "results/$PERSONA" || true
     python3 scripts/agent_status.py results/agent-output.json results/agent-errors.txt "$PERSONA" || true
     python3 scripts/ecr_trace.py "results/$PERSONA" --persona "$PERSONA" --app-id "$APP_ID" --agent-output results/agent-output.json || true   # never fails the run
     # When traces are kept for this persona and app (traces/<app>/<persona>/): did the agent reach their last screen?

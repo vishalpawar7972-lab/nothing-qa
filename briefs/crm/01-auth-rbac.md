@@ -20,7 +20,7 @@ Test **Nothing Media CRM QA** (`com.nothingmedia.crm.qa`) on Android. Use **only
 6. **Admin Login & RBAC**: Run `python3 scripts/android/crm_login.py admin`, take screenshots, and verify Admin-only navigation/controls are accessible.
 7. **Navigation, Layout & Accessibility**: Check for clipped text, overlapping buttons, keyboard overlap, or crashes.
 
-## Required Outputs
-- Take numbered screenshots with `python3 scripts/android/screen.py results/$PERSONA NN` at every key state.
-- Write `results/$PERSONA/report.md` listing each test case (`Pass` / `Fail` / `Untested`), confirmed bugs vs AI suspicions, severity (`blocker` / `major` / `minor` / `cosmetic`), reproduction steps, expected vs actual behaviour, screenshot numbers, and recommended fixes.
-- Write `results/$PERSONA/findings.json` with `{"score": <1-10>, "issues": [...]}`.
+## Required Outputs (Save Immediately After Each Case)
+After **every single test case**, immediately run:
+`python3 scripts/android/crm_report.py record results/$PERSONA --case "<Case Name>" --status <Pass|Fail|Blocked> --screenshots "01,02" --expected "..." --actual "..." --fix "..." [--confirmed-bug]`
+At the end, run `python3 scripts/android/crm_report.py finalize results/$PERSONA --planned "QA Banner & Login|Invalid Login|Staff Login & RBAC|Staff Session Persistence|Logout|Admin Login & RBAC|Layout & Accessibility"` (this preserves partial results even if turns run out).

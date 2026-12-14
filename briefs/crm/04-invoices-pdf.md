@@ -15,6 +15,8 @@ Test **Nothing Media CRM QA** (`com.nothingmedia.crm.qa`) invoice lifecycle and 
 4. **Delete Invoice**: Delete the synthetic test invoice (or create a second throwaway one and delete it). Verify confirmation prompt (if any) and removal from the list.
 5. **Layout & Navigation**: Check for overflowing numbers, cut-off buttons, or broken back navigation.
 
-## Required Outputs
-- Capture numbered screenshots with `python3 scripts/android/screen.py results/$PERSONA NN`.
-- Write `results/$PERSONA/report.md` (Pass/Fail/Untested per test case, confirmed bugs vs suspicions, severity, steps, expected vs actual, screenshots, recommended fixes) and `results/$PERSONA/findings.json`.
+## Required Outputs (Save Immediately After Each Case)
+Use `python3 scripts/android/crm_check.py balance --total <T> --paid <P> --reported-due <D>` for deterministic math verification.
+After **every single test case**, immediately run:
+`python3 scripts/android/crm_report.py record results/$PERSONA --case "<Case Name>" --status <Pass|Fail|Blocked> --screenshots "01,02" --expected "..." --actual "..." --fix "..." [--confirmed-bug]`
+At the end, run `python3 scripts/android/crm_report.py finalize results/$PERSONA --planned "Create Synthetic Invoice|Edit Invoice & Total Math|PDF Generation & Preview|Delete Synthetic Invoice|Layout & Navigation"`.
